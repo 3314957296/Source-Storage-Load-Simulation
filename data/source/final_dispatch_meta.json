@@ -1,0 +1,143 @@
+{
+  "schema_version": "2.0",
+  "description": "浙江北部 5 个高速服务区风光日前 24h 预测调度表 (最终版：风电 Time-Transformer + 光伏 LightGBM)",
+  "generated_at": "2026-10-11T22:23:25+08:00",
+  "forecast_horizon_hours": 24,
+  "models": {
+    "wind": {
+      "name": "Time-Transformer",
+      "type": "patched temporal attention Transformer",
+      "performance": {
+        "model": "Time-Transformer",
+        "MAE": 100.56,
+        "RMSE": 157.98,
+        "nRMSE_%": 6.58,
+        "MAPE_%": 35.0,
+        "R2": 0.892,
+        "capacity_kw": 2400
+      }
+    },
+    "solar": {
+      "name": "LightGBM + 加噪NWP",
+      "type": "梯度提升树",
+      "performance": {
+        "model": "LightGBM + 加噪NWP",
+        "MAE": 10.08,
+        "RMSE": 22.82,
+        "nRMSE_%": 2.28,
+        "MAPE_%": 8.7,
+        "R2": 0.986,
+        "capacity_kw": 1000
+      }
+    }
+  },
+  "comparison_with_baselines": {
+    "wind_nRMSE_%": {
+      "物理+加噪NWP(基线)": 14.05,
+      "LightGBM(加噪NWP)": 12.33,
+      "i-Transformer": 6.79,
+      "FT-Transformer": 6.64,
+      "Time-Transformer(最终选用)": 6.58
+    },
+    "solar_MAPE_%": {
+      "物理+加噪NWP(基线)": 11.52,
+      "LightGBM(加噪NWP, 最终选用)": 8.7,
+      "i-Transformer": 14.36,
+      "FT-Transformer": 13.14,
+      "Time-Transformer": 11.84
+    }
+  },
+  "time_zone": "Asia/Shanghai (UTC+8)",
+  "time_range": {
+    "start": "2021-01-02T08:00:00+08:00",
+    "end": "2022-01-01T06:00:00+08:00",
+    "step_hours": 1
+  },
+  "fields": {
+    "time_beijing": "北京时间 ISO8601 字符串",
+    "grid_point": "网格点编号 1-5",
+    "service_area": "高速服务区名称",
+    "highway": "所属高速公路",
+    "region": "所属区县",
+    "latitude": "纬度",
+    "longitude": "经度",
+    "wind_capacity_kw": "风电装机容量 (kW)",
+    "solar_capacity_kw": "光伏装机容量 (kW)",
+    "total_capacity_kw": "总装机容量 (kW)",
+    "pred_wind_kw": "风电日前预测功率 (kW), Time-Transformer 输出",
+    "pred_solar_kw": "光伏日前预测功率 (kW), LightGBM 输出",
+    "pred_total_kw": "绿电总预测功率 (kW)",
+    "pred_wind_lower": "风电预测下界 (kW, 约 95% 置信)",
+    "pred_wind_upper": "风电预测上界 (kW)",
+    "pred_solar_lower": "光伏预测下界 (kW)",
+    "pred_solar_upper": "光伏预测上界 (kW)",
+    "pred_total_lower": "绿电总预测下界 (kW) - 调度保守取值",
+    "pred_total_upper": "绿电总预测上界 (kW)",
+    "utilization_rate": "预测利用率 = pred_total / total_capacity, 0~1",
+    "actual_wind_kw": "风电实际功率 (回测对账用, 调度时不可得)",
+    "actual_solar_kw": "光伏实际功率 (回测对账用)",
+    "actual_total_kw": "绿电实际总功率 (回测对账用)"
+  },
+  "service_areas": [
+    {
+      "grid_point": 1,
+      "name": "德清服务区",
+      "highway": "G25 杭新景高速",
+      "region": "湖州市德清县",
+      "lat": 30.75,
+      "lon": 120.0,
+      "wind_cap_kw": 2400,
+      "solar_cap_kw": 1000
+    },
+    {
+      "grid_point": 2,
+      "name": "临平服务区",
+      "highway": "G60 沪昆高速",
+      "region": "杭州市临平区",
+      "lat": 30.75,
+      "lon": 120.25,
+      "wind_cap_kw": 2400,
+      "solar_cap_kw": 1000
+    },
+    {
+      "grid_point": 3,
+      "name": "富阳服务区",
+      "highway": "G56 杭瑞高速",
+      "region": "杭州市富阳区",
+      "lat": 30.5,
+      "lon": 120.0,
+      "wind_cap_kw": 2400,
+      "solar_cap_kw": 1000
+    },
+    {
+      "grid_point": 4,
+      "name": "萧山服务区",
+      "highway": "G92 杭州湾环线高速",
+      "region": "杭州市萧山区",
+      "lat": 30.5,
+      "lon": 120.25,
+      "wind_cap_kw": 2400,
+      "solar_cap_kw": 1000
+    },
+    {
+      "grid_point": 5,
+      "name": "海宁服务区",
+      "highway": "G60 沪昆高速",
+      "region": "嘉兴市海宁市",
+      "lat": 30.75,
+      "lon": 120.75,
+      "wind_cap_kw": 2400,
+      "solar_cap_kw": 1500
+    }
+  ],
+  "confidence_interval": {
+    "method": "预测值 ± 1.5 × MAE",
+    "wind_mae_kw": 100.56,
+    "solar_mae_kw": 10.08,
+    "note": "粗略区间；若需严格概率区间建议用分位数回归"
+  },
+  "usage_for_dispatch": {
+    "recommendation": "调度时取 pred_total_lower 作为保守可用功率, pred_total 作为期望值",
+    "example": "若某服务区 14:00 pred_total=1800 kW, pred_total_lower=1650 kW -> 给 60kW 充电桩保守调度 1650/60=27 个桩位"
+  }
+}

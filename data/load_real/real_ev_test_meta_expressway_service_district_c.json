@@ -1,0 +1,10 @@
+{
+  "load_dataset": "Dataset/Charging_Data.csv 真实交易数据 (Expressway Service District C, 留出后 15% 测试集)",
+  "load_model": "LightGBM (滞后与周期特征滚动 1h 预测)",
+  "load_model_source": "fitted_on_real_calibration_train_split",
+  "test_hours": 2607,
+  "test_date_range": [
+    "2021-09-14",
+    "2021-12-31"
+  ]
+}

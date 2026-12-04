@@ -1,0 +1,19 @@
+# 虚拟环境与 Python 缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+
+# 本地运行缓存与动态生成的仿真输出（精简示例保留在 examples/sample_outputs/）
+.cache/
+outputs/
+
+# 系统与 IDE 文件
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

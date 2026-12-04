@@ -1,0 +1,82 @@
+{
+  "schema_version": "1.0",
+  "name": "expressway_dc_1s1b3l_400v",
+  "description": "高速服务区 400V 直流微网（1 绿电综合源 + 1 储能 + 3 异质负载，无动态电价调度）",
+  "network": {
+    "base_voltage_kv": 0.4,
+    "base_power_kw": 1000.0,
+    "voltage_min_pu": 0.95,
+    "voltage_max_pu": 1.05,
+    "reference_bus": "Storage_Bus",
+    "branches": [
+      {
+        "from_bus": "Storage_Bus",
+        "to_bus": "Source_Bus",
+        "resistance_ohm": 0.005,
+        "current_limit_a": 0.0
+      },
+      {
+        "from_bus": "Storage_Bus",
+        "to_bus": "Load_Base_Bus",
+        "resistance_ohm": 0.005,
+        "current_limit_a": 0.0
+      },
+      {
+        "from_bus": "Storage_Bus",
+        "to_bus": "Load_FastEV_Bus",
+        "resistance_ohm": 0.005,
+        "current_limit_a": 0.0
+      },
+      {
+        "from_bus": "Storage_Bus",
+        "to_bus": "Load_FlexEV_Bus",
+        "resistance_ohm": 0.005,
+        "current_limit_a": 0.0
+      }
+    ]
+  },
+  "source": {
+    "rated_kw": 800.0,
+    "mode": "combined",
+    "grid_point": 1
+  },
+  "storage": {
+    "capacity_kwh": 2000.0,
+    "power_kw": 800.0,
+    "soc_init": 0.50,
+    "soh_init": 1.00,
+    "soc_min": 0.10,
+    "soc_reserve": 0.20,
+    "soc_max": 0.90,
+    "eta_charge": 0.95,
+    "eta_discharge": 0.95,
+    "c_new_yuan": 2000000.0,
+    "gamma": 1.5e-8,
+    "alpha": 1.5,
+    "deg_cost_linear_yuan_per_kwh": 0.05
+  },
+  "loads": {
+    "base_mean_kw": 60.0,
+    "base_profile_mode": "diurnal",
+    "fast_ev_rated_kw": 240.0,
+    "flex_ev_rated_kw": 240.0,
+    "fast_ev_share": 0.55,
+    "flex_max_defer_ratio": 0.50,
+    "flex_max_backlog_hours": 3.0
+  },
+  "economics": {
+    "fixed_ev_price_yuan_per_kwh": 1.5,
+    "penalty_curt_yuan_per_kwh": 0.2,
+    "penalty_shed_base_yuan_per_kwh": 100.0,
+    "penalty_shed_fast_yuan_per_kwh": 20.0,
+    "penalty_shed_flex_yuan_per_kwh": 4.0,
+    "penalty_defer_flex_yuan_per_kwh": 0.3,
+    "penalty_deficit_mpc_yuan_per_kwh": 0.8,
+    "credit_surplus_mpc_yuan_per_kwh": 0.4
+  },
+  "simulation": {
+    "dt_hours": 1.0,
+    "horizon_hours": 24,
+    "robust_alpha": 0.6
+  }
+}
