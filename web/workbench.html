@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>源储荷微网仿真工作台</title>
+<style>
+  :root{
+    --navy:#1F3B5C; --blue:#3C8DAD; --steel:#7FA8C9; --sand:#D9A55C;
+    --red:#B4593F; --gray:#9AA5B1; --lgray:#D8DEE4; --grid:#E8ECEF;
+    --ink:#22303C; --muted:#6B7785; --bg:#F5F7F9;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Microsoft YaHei","Segoe UI",sans-serif;background:var(--bg);color:var(--ink);font-size:13px}
+  header{background:linear-gradient(90deg,#1F3B5C,#3C8DAD);color:#fff;padding:14px 28px}
+  header h1{margin:0;font-size:18px;letter-spacing:.5px}
+  header .sub{font-size:12px;opacity:.85;margin-top:3px}
+  .layout{display:grid;grid-template-columns:320px 1fr;gap:0;min-height:calc(100vh - 60px)}
+  .panel{padding:18px 20px}
+  .left{background:#fff;border-right:1px solid var(--grid)}
+  .right{padding:18px 24px}
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px;font-weight:600}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{padding:5px 11px;border:1px solid var(--lgray);border-radius:14px;cursor:pointer;font-size:12px;background:#fff;user-select:none;transition:.15s}
+  .chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+  .chip.alt.on{background:var(--sand);color:#fff;border-color:var(--sand)}
+  select,input[type=number]{width:100%;padding:6px 9px;border:1px solid var(--lgray);border-radius:5px;font-size:12px;font-family:inherit}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  button.run{width:100%;padding:10px;background:var(--navy);color:#fff;border:0;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer;margin-top:6px}
+  button.run:hover{background:#2a4f78}
+  button.run:disabled{background:var(--gray);cursor:wait}
+  .row2{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin:6px 0 16px}
+  .card{background:#fff;border:1px solid var(--grid);border-radius:8px;padding:12px 14px}
+  .card .k{font-size:11px;color:var(--muted)}
+  .card .v{font-size:20px;font-weight:700;color:var(--navy);margin-top:3px}
+  table{width:100%;border-collapse:collapse;background:#fff;border-radius:8px;overflow:hidden;font-size:12px}
+  th,td{padding:7px 9px;text-align:center;border-bottom:1px solid var(--grid)}
+  th{background:var(--navy);color:#fff;font-weight:600}
+  tr:nth-child(even) td{background:#F7F9FB}
+  td.l{text-align:left}
+  .sec{background:#fff;border:1px solid var(--grid);border-radius:8px;padding:14px 16px;margin-bottom:16px}
+  .sec h3{margin:0 0 10px;font-size:14px;color:var(--navy)}
+  .chart{width:100%;height:230px}
+  .muted{color:var(--muted);font-size:11px}
+  .badge{display:inline-block;padding:1px 7px;border-radius:8px;font-size:10px;background:var(--steel);color:#fff}
+  .err{color:var(--red);padding:10px}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
+</style>
+</head>
+<body>
+<header>
+  <h1>高速服务区 1 源 1 储 3 负载 · 直流微网仿真工作台</h1>
+  <div class="sub">预测—真值闭环 / 六类调度算法横向对比 / 预测精度消融　—　后端 http://127.0.0.1:8010　|　<a href="corridor.html" style="color:#fff;text-decoration:underline">走廊空间能量流模型 →</a>　·　<a href="sil.html" style="color:#fff;text-decoration:underline">控制器在环 SIL →</a></div>
+</header>
+<div class="layout">
+  <div class="panel left">
+    <div class="field">
+      <label>参与对比的调度算法（可多选）</label>
+      <div class="chips" id="ctrls"></div>
+    </div>
+    <div class="field">
+      <label>主预测模式</label>
+      <div class="chips" id="modes"></div>
+    </div>
+    <div class="field">
+      <label>负荷数据源</label>
+      <select id="load_source">
+        <option value="lgbm_synthetic">项目主轨：广东30站测试集 + LightGBM</option>
+        <option value="calibrated_real">外验轨：真实高速服务区交易标定</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>仿真天数 (1–7)</label>
+      <input type="number" id="days" value="1" min="1" max="7">
+    </div>
+    <div class="field">
+      <label>微网参数覆写（留空用默认 800kW / 2000kWh / 800kW）</label>
+      <div class="row">
+        <div><label style="font-weight:400">源额定 kW</label><input type="number" id="src" placeholder="800"></div>
+        <div><label style="font-weight:400">储能容量 kWh</label><input type="number" id="cap" placeholder="2000"></div>
+        <div><label style="font-weight:400">储能功率 kW</label><input type="number" id="pwr" placeholder="800"></div>
+        <div><label style="font-weight:400">SOC 初值</label><input type="number" id="soc0" placeholder="0.5" step="0.05" min="0.1" max="0.9"></div>
+        <div><label style="font-weight:400">快充占比</label><input type="number" id="fshare" placeholder="0.55" step="0.05" min="0.1" max="0.9"></div>
+        <div><label style="font-weight:400">基础负荷 kW</label><input type="number" id="base" placeholder="60"></div>
+      </div>
+    </div>
+    <button class="run" id="runBtn">▶ 运行对比</button>
+    <div class="muted" style="margin-top:10px">说明：调用后端 /api/compare，rolling_milp 走 HiGHS 真实求解，单日约几秒。</div>
+  </div>
+
+  <div class="right">
+    <div id="out">
+      <div class="sec"><h3>等待运行</h3><div class="muted">在左侧选好算法与参数，点“运行对比”。结果会在这里更新。</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = "http://127.0.0.1:8010";
+const CTRLS = [
+  ["no_storage","无储能基线",false],
+  ["simple_balancing","简单供需平衡",false],
+  ["scenario_rules","场景规则流水线",false],
+  ["economic_mpc","经济最优MPC",true],
+  ["robust_mpc","鲁棒MPC",true],
+  ["rolling_milp","滚动MILP",true],
+];
+const MODES = [
+  ["oracle","完美预测"],["project","项目预测"],["naive","朴素基线"],["stress_bias","压力场景"],
+];
+let selCtrls = ["rolling_milp","economic_mpc","simple_balancing","no_storage"];
+let selMode = "project";
+
+function chips(){
+  const c = document.getElementById("ctrls");
+  c.innerHTML = CTRLS.map(([id,lab,f])=>`<div class="chip ${f?'alt':''} ${selCtrls.includes(id)?'on':''}" data-id="${id}">${lab}</div>`).join("");
+  c.querySelectorAll(".chip").forEach(el=>el.onclick=()=>{
+    const id=el.dataset.id;
+    if(selCtrls.includes(id)) selCtrls=selCtrls.filter(x=>x!==id); else selCtrls.push(id);
+    chips();
+  });
+  const m = document.getElementById("modes");
+  m.innerHTML = MODES.map(([id,lab])=>`<div class="chip ${selMode===id?'on':''}" data-id="${id}">${lab}</div>`).join("");
+  m.querySelectorAll(".chip").forEach(el=>el.onclick=()=>{selMode=el.dataset.id;chips();});
+}
+chips();
+
+function num(id){ const v=document.getElementById(id).value.trim(); return v===""?null:Number(v); }
+
+function fmt(x,d=2){ if(x==null) return "–"; return Number(x).toFixed(d); }
+
+function bars(canvas, data, colors, fmtV){
+  const ctx = canvas.getContext("2d");
+  const W=canvas.width, H=canvas.height, pad={l:48,r:12,t:18,b:36};
+  const cw=W-pad.l-pad.r, ch=H-pad.t-pad.b;
+  ctx.clearRect(0,0,W,H);
+  const vals=data.map(d=>d.v);
+  const min=Math.min(0,...vals), max=Math.max(...vals);
+  const span=max-min||1;
+  const n=data.length, bw=cw/n*0.6, gap=cw/n*0.4;
+  // grid
+  ctx.strokeStyle="#E8ECEF"; ctx.lineWidth=1; ctx.fillStyle="#9AA5B1"; ctx.font="10px Microsoft YaHei";
+  for(let i=0;i<=4;i++){
+    const y=pad.t+ch*i/4, val=max-span*i/4;
+    ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();
+    ctx.textAlign="right";ctx.fillText(val.toFixed(0),pad.l-5,y+3);
+  }
+  ctx.strokeStyle="#BFC7CF";ctx.beginPath();ctx.moveTo(pad.l,pad.t);ctx.lineTo(pad.l,H-pad.b);ctx.lineTo(W-pad.r,H-pad.b);ctx.stroke();
+  const zeroY=pad.t+ch*(max-min)/span;
+  ctx.setLineDash([3,3]);ctx.strokeStyle="#8C97A3";ctx.beginPath();ctx.moveTo(pad.l,zeroY);ctx.lineTo(W-pad.r,zeroY);ctx.stroke();ctx.setLineDash([]);
+  data.forEach((d,i)=>{
+    const x=pad.l+i*(bw+gap)+gap/2;
+    const y0=pad.t+ch*(max-d.v)/span;
+    ctx.fillStyle=colors[i%colors.length];
+    ctx.fillRect(x,Math.min(y0,zeroY),bw,Math.abs(y0-zeroY));
+    ctx.fillStyle="#22303C";ctx.textAlign="center";
+    ctx.fillText(fmtV(d.v),x+bw/2,(d.v>=0?y0:zeroY)+(d.v>=0?-4:11));
+    ctx.fillStyle="#6B7785";
+    const lab=d.label.length>6?d.label.slice(0,5):d.label;
+    ctx.fillText(lab,x+bw/2,H-pad.b+14);
+  });
+}
+
+function lineChart(canvas, series){
+  const ctx=canvas.getContext("2d");
+  const W=canvas.width,H=canvas.height,pad={l:42,r:14,t:18,b:30};
+  const cw=W-pad.l-pad.r,ch=H-pad.t-pad.b;
+  ctx.clearRect(0,0,W,H);
+  const all=series.flatMap(s=>s.data), min=Math.min(...all),max=Math.max(...all);
+  const span=max-min||1, n=series[0].data.length;
+  ctx.strokeStyle="#E8ECEF";ctx.fillStyle="#9AA5B1";ctx.font="10px Microsoft YaHei";
+  for(let i=0;i<=4;i++){const y=pad.t+ch*i/4,val=max-span*i/4;ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();ctx.textAlign="right";ctx.fillText(val.toFixed(0),pad.l-5,y+3);}
+  ctx.strokeStyle="#BFC7CF";ctx.beginPath();ctx.moveTo(pad.l,pad.t);ctx.lineTo(pad.l,H-pad.b);ctx.lineTo(W-pad.r,H-pad.b);ctx.stroke();
+  series.forEach(s=>{
+    ctx.strokeStyle=s.color;ctx.lineWidth=1.6;ctx.beginPath();
+    s.data.forEach((v,i)=>{const x=pad.l+cw*i/(n-1),y=pad.t+ch*(max-v)/span;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+    ctx.stroke();
+  });
+  ctx.fillStyle="#22303C";ctx.textAlign="left";
+  let lx=pad.l+4;
+  series.forEach(s=>{ctx.fillStyle=s.color;ctx.fillRect(lx,pad.t-12,9,9);ctx.fillStyle="#22303C";ctx.fillText(s.label,lx+12,pad.t-4);lx+=ctx.measureText(s.label).width+28;});
+}
+
+document.getElementById("runBtn").onclick = async ()=>{
+  const btn=document.getElementById("runBtn");
+  btn.disabled=true; btn.textContent="运行中…";
+  const out=document.getElementById("out");
+  out.innerHTML='<div class="sec"><div class="muted">正在调用后端求解，rolling_milp 每步走 HiGHS，请稍候…</div></div>';
+  const ov={};
+  const src=num("src"),cap=num("cap"),pwr=num("pwr"),soc0=num("soc0"),fs=num("fshare"),base=num("base");
+  if(src)ov.source_rated_kw=src; if(cap)ov.storage_capacity_kwh=cap; if(pwr)ov.storage_power_kw=pwr;
+  if(soc0)ov.soc_init=soc0; if(fs)ov.fast_ev_share=fs; if(base)ov.base_mean_kw=base;
+  const body={controllers:selCtrls, primary_forecast_mode:selMode,
+    ablation_controllers:["rolling_milp","economic_mpc","robust_mpc"],
+    ablation_forecast_modes:["oracle","project","naive","stress_bias"],
+    load_source:document.getElementById("load_source").value,
+    days:Math.max(1,Math.min(7,num("days")||1)),
+    overrides:Object.keys(ov).length?ov:null};
+  try{
+    const t0=performance.now();
+    const res=await fetch(API+"/api/compare",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const j=await res.json();
+    if(!res.ok){out.innerHTML=`<div class="err">请求失败 (${res.status})：${j.detail||JSON.stringify(j)}</div>`;return;}
+    const dt=((performance.now()-t0)/1000).toFixed(1);
+    render(j,dt);
+  }catch(e){ out.innerHTML=`<div class="err">无法连接后端：${e.message}。请确认 <code>python scripts\\serve_api.py</code> 已启动。</div>`; }
+  finally{btn.disabled=false;btn.textContent="▶ 运行对比";}
+};
+
+function render(j,dt){
+  const cmp=j.algorithm_comparison||[], abl=j.forecast_ablation||[];
+  const colors=["#9AA5B1","#7FA8C9","#A9BACB","#3C8DAD","#5C7FA3","#1F3B5C"];
+  const labOf=id=>(CTRLS.find(c=>c[0]===id)||[id,id])[1];
+  // best net (excluding no_storage negative)
+  const best=cmp.filter(c=>c.summary.adjusted_net_benefit_yuan==Math.max(...cmp.map(c=>c.summary.adjusted_net_benefit_yuan)))[0];
+  const bestS=best?best.summary:{};
+  let html=`<div class="row2">
+    <div class="card"><div class="k">算法数 / 预测档</div><div class="v">${cmp.length} · 4</div></div>
+    <div class="card"><div class="k">最优净效益 / 算法</div><div class="v">${fmt(bestS.adjusted_net_benefit_yuan,0)} <span style="font-size:12px;color:#6B7785">${best?labOf(best.controller_name):''}</span></div></div>
+    <div class="card"><div class="k">求解耗时</div><div class="v">${dt}s</div></div>
+  </div>`;
+
+  // comparison table
+  html+=`<div class="sec"><h3>六类算法横向对比（主预测模式 = ${MODES.find(m=>m[0]===selMode)[1]}）</h3>
+    <table><thead><tr><th>算法</th><th>总满足率%</th><th>P1/P2/P3 %</th><th>未满足 kWh</th><th>弃电 kWh</th><th>老化 元</th><th>终态SOC%</th><th>校正净效益 元</th></tr></thead><tbody>`;
+  cmp.forEach(c=>{const s=c.summary;
+    html+=`<tr><td class="l">${labOf(c.controller_name)} <span class="badge">${s.forecast_mode}</span></td>
+      <td>${fmt(s.overall_service_rate_pct,1)}</td>
+      <td>${fmt(s.base_service_rate_pct,1)}/${fmt(s.fast_service_rate_pct,1)}/${fmt(s.flex_service_rate_pct,1)}</td>
+      <td>${fmt(s.total_unserved_kwh,1)}</td><td>${fmt(s.source_curtailed_kwh,1)}</td>
+      <td>${fmt(s.cost_battery_aging_yuan,1)}</td><td>${fmt(s.soc_end_pct,1)}</td>
+      <td><b>${fmt(s.adjusted_net_benefit_yuan,0)}</b></td></tr>`;
+  });
+  html+=`</tbody></table></div>`;
+
+  // charts
+  html+=`<div class="sec"><h3>满足率、弃电量与校正净效益</h3>
+    <canvas id="ch1" class="chart"></canvas></div>
+    <div class="sec"><h3>滚动 MILP · 预测精度消融（净效益 元/日）</h3>
+    <canvas id="ch2" class="chart" style="height:180px"></canvas></div>`;
+  const milp = abl.filter(a=>a.controller_name==="rolling_milp");
+  html+=`<div class="sec"><h3>消融明细</h3>
+    <table><thead><tr><th>算法</th><th>预测</th><th>总满足率%</th><th>未满足 kWh</th><th>弃电 kWh</th><th>老化 元</th><th>校正净效益 元</th></tr></thead><tbody>`;
+  abl.forEach(a=>{const s=a.summary;
+    html+=`<tr><td class="l">${labOf(a.controller_name)}</td><td>${MODES.find(m=>m[0]===a.forecast_mode)?MODES.find(m=>m[0]===a.forecast_mode)[1]:a.forecast_mode}</td>
+      <td>${fmt(s.overall_service_rate_pct,1)}</td><td>${fmt(s.total_unserved_kwh,1)}</td>
+      <td>${fmt(s.source_curtailed_kwh,1)}</td><td>${fmt(s.cost_battery_aging_yuan,1)}</td>
+      <td><b>${fmt(s.adjusted_net_benefit_yuan,0)}</b></td></tr>`;
+  });
+  html+=`</tbody></table></div>`;
+
+  // single-run power balance for rolling_milp if present in cmp
+  const rm = cmp.find(c=>c.controller_name==="rolling_milp");
+  if(rm && rm.timeseries){
+    const ts=rm.timeseries, H=ts.hour||[];
+    html+=`<div class="sec"><h3>滚动 MILP · 主推策略功率平衡与 SOC</h3>
+      <canvas id="ch3" class="chart"></canvas></div>`;
+  }
+  document.getElementById("out").innerHTML=html;
+
+  const mk=(id,vw)=>{const c=document.getElementById(id);c.width=c.clientWidth*2;c.height=c.height||230;};
+  const ch1=document.getElementById("ch1"); ch1.width=ch1.clientWidth*2;ch1.height=230*2;
+  const d1=cmp.map((c,i)=>({label:labOf(c.controller_name),v:c.summary.adjusted_net_benefit_yuan}));
+  bars(ch1,d1,colors,v=>v.toFixed(0));
+
+  if(milp.length){
+    const ch2=document.getElementById("ch2");ch2.width=ch2.clientWidth*2;ch2.height=180*2;
+    const d2=milp.map(a=>({label:MODES.find(m=>m[0]===a.forecast_mode)[1],v:a.summary.adjusted_net_benefit_yuan}));
+    bars(ch2,d2,["#D9A55C","#1F3B5C","#7FA8C9","#9AA5B1"],v=>v.toFixed(0));
+  }
+  if(rm && rm.timeseries){
+    const ts=rm.timeseries, H=ts.hour||[];
+    const ch3=document.getElementById("ch3");ch3.width=ch3.clientWidth*2;ch3.height=230*2;
+    const pb=(ts.p_bess_act_kw||[]).map(v=>v);
+    const dem=H.map((_,i)=>(ts.load_base_req_kw?.[i]||0)+(ts.load_fast_req_kw?.[i]||0)+(ts.load_flex_arrival_kw?.[i]||0));
+    lineChart(ch3,[{label:"负荷需求",color:"#1F3B5C",data:dem},{label:"储能放电(+)/充电(−)",color:"#D9A55C",data:pb}]);
+  }
+}
+</script>
+</body>
+</html>

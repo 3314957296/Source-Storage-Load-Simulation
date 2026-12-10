@@ -18,12 +18,18 @@ from sim.controllers import (
     DEFAULT_BENCHMARK_CONTROLLERS,
     list_controllers_metadata,
 )
+from sim.corridor import (
+    CorridorSettings,
+    default_service_areas,
+    simulate_corridor,
+)
 from sim.exporter import _steps_to_compact_timeseries, build_workbench_payload
 from sim.forecast_adapter import load_scenario_dataset
 from sim.paths import DEFAULT_CONFIG_PATH
 from sim.plant import FiveBusDCMicrogridPlant
 from sim.runner import run_benchmark_suite, run_simulation
 from sim.schemas import MicrogridConfig
+from sim.sil import get_session, start_session, status_payload, stop_session
 
 app = FastAPI(
     title="高速服务区 1 源 1 储 3 负载微网仿真工作台 API",
@@ -62,6 +68,41 @@ class SimulateRequest(BaseModel):
     source_start_date: Optional[str] = None
     load_start_date: Optional[str] = None
     overrides: Optional[ConfigOverrides] = None
+
+
+class CorridorRequest(BaseModel):
+    """走廊空间模型参数：充电桩规模、站间距离与联络线口径。"""
+
+    piles: Optional[Dict[str, int]] = None
+    km: Optional[Dict[str, float]] = None
+    transfer_enabled: bool = True
+    line_voltage_kv: float = Field(10.0, gt=0.0)
+    resistance_ohm_per_km: float = Field(0.045, gt=0.0)
+    line_rating_kw: float = Field(1200.0, gt=0.0)
+    source_scale: float = Field(1.0, ge=0.0)
+    storage_scale: float = Field(1.0, ge=0.0)
+    ev_simultaneity: float = Field(0.35, ge=0.0, le=1.0)
+
+
+class SilStartRequest(BaseModel):
+    """启动一次软件在环（SIL）闭环会话。"""
+
+    controller_name: str = "rolling_milp"
+    forecast_mode: str = Field("project", pattern="^(oracle|project|naive|stress_bias)$")
+    load_source: str = Field("lgbm_synthetic", pattern="^(lgbm_synthetic|calibrated_real)$")
+    days: int = Field(1, ge=1, le=7)
+    speed: float = Field(1800.0, gt=0.0, le=86400.0)
+    modbus_port: int = Field(15020, ge=1024, le=65535)
+    overrides: Optional[ConfigOverrides] = None
+
+
+class SilModeRequest(BaseModel):
+    external: bool = True
+
+
+class SilCommandRequest(BaseModel):
+    p_bess_kw: float = 0.0
+    flex_target_kw: Optional[float] = None
 
 
 class CompareRequest(BaseModel):
@@ -187,3 +228,114 @@ def compare(req: CompareRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return build_workbench_payload(report, dataset)
+
+
+def _run_corridor(req: CorridorRequest) -> Dict[str, Any]:
+    """按请求参数装配走廊模型，并给出“无互济”基线用于对照。"""
+    stations = default_service_areas()
+    for st in stations:
+        if req.piles and st.id in req.piles:
+            st.piles = max(0, int(req.piles[st.id]))
+        if req.km and st.id in req.km:
+            st.km = float(req.km[st.id])
+        st.source_kw = st.source_kw * req.source_scale
+        st.storage_kwh = st.storage_kwh * req.storage_scale
+        st.storage_kw = st.storage_kw * req.storage_scale
+
+    settings = CorridorSettings(
+        transfer_enabled=req.transfer_enabled,
+        line_voltage_kv=req.line_voltage_kv,
+        resistance_ohm_per_km=req.resistance_ohm_per_km,
+        line_rating_kw=req.line_rating_kw,
+        ev_simultaneity=req.ev_simultaneity,
+    )
+    result = simulate_corridor(stations, settings)
+
+    baseline_settings = CorridorSettings(
+        transfer_enabled=False,
+        line_voltage_kv=req.line_voltage_kv,
+        resistance_ohm_per_km=req.resistance_ohm_per_km,
+        line_rating_kw=req.line_rating_kw,
+        ev_simultaneity=req.ev_simultaneity,
+    )
+    baseline = simulate_corridor(stations, baseline_settings)
+    result["baseline"] = baseline["totals"]
+
+    with_unmet = result["totals"]["unmet_kwh"]
+    without_unmet = baseline["totals"]["unmet_kwh"]
+    result["improvement"] = {
+        "unmet_reduction": round(
+            1.0 - with_unmet / without_unmet, 4
+        ) if without_unmet > 1e-9 else 0.0,
+        "self_sufficiency_gain": round(
+            result["totals"]["self_sufficiency"] - baseline["totals"]["self_sufficiency"], 4
+        ),
+        "loss_rate_on_transfer": round(
+            result["totals"]["corridor_loss_kwh"]
+            / (result["totals"]["transfer_kwh"] + 1e-9), 4
+        ),
+    }
+    return result
+
+
+@app.get("/api/corridor")
+def corridor_default() -> Dict[str, Any]:
+    return _run_corridor(CorridorRequest())
+
+
+@app.post("/api/corridor/simulate")
+def corridor_simulate(req: CorridorRequest) -> Dict[str, Any]:
+    return _run_corridor(req)
+
+
+@app.post("/api/sil/start")
+def sil_start(req: SilStartRequest) -> Dict[str, Any]:
+    if req.controller_name not in CONTROLLER_REGISTRY:
+        raise HTTPException(status_code=400, detail=f"未知控制器: {req.controller_name}")
+    cfg = _apply_overrides(MicrogridConfig.from_json(DEFAULT_CONFIG_PATH), req.overrides)
+    try:
+        dataset = load_scenario_dataset(
+            config=cfg,
+            days=req.days,
+            load_source=req.load_source,
+        )
+        session = start_session(
+            config=cfg,
+            dataset=dataset,
+            controller_name=req.controller_name,
+            forecast_mode=req.forecast_mode,
+            speed=req.speed,
+            modbus_port=req.modbus_port,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return session.snapshot()
+
+
+@app.post("/api/sil/stop")
+def sil_stop() -> Dict[str, Any]:
+    stop_session()
+    return {"active": False}
+
+
+@app.get("/api/sil/status")
+def sil_status() -> Dict[str, Any]:
+    return status_payload()
+
+
+@app.post("/api/sil/mode")
+def sil_mode(req: SilModeRequest) -> Dict[str, Any]:
+    session = get_session()
+    if session is None:
+        raise HTTPException(status_code=404, detail="当前没有运行中的 SIL 会话")
+    session.set_mode(req.external)
+    return session.snapshot()
+
+
+@app.post("/api/sil/command")
+def sil_command(req: SilCommandRequest) -> Dict[str, Any]:
+    session = get_session()
+    if session is None:
+        raise HTTPException(status_code=404, detail="当前没有运行中的 SIL 会话")
+    session.set_command(req.p_bess_kw, req.flex_target_kw)
+    return session.snapshot()

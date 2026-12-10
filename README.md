@@ -1,6 +1,6 @@
 # Source-Storage-Load Simulation｜1 源 1 储 3 负载直流微网闭环仿真与算法验证平台
 
-面向高速公路服务区离网直流微电网的**纯 Python 模块化闭环仿真与算法对比平台**。本仓库为**完全自包含版本**（内嵌核心上游潮流/老化/调度源码、源侧风光预测包、荷侧特征集与 LightGBM 预训练模型及真实交易标定外验数据），协作者 `git clone` 后即可直接运行全部单元测试、多算法同条件对比实验与网页工作台后端 API。
+面向高速公路服务区离网直流微电网的**纯 Python 模块化闭环仿真与算法对比平台**。本仓库为**完全自包含版本**（内嵌核心上游潮流/老化/调度源码、源侧风光预测包、荷侧特征集与 LightGBM 预训练模型及真实交易标定外验数据），协作者 `git clone` 后即可直接运行全部单元测试、多算法同条件对比实验与网页工作台后端 API。平台同时提供多服务区走廊空间能量流建模，以及基于 Modbus TCP 的控制器在环（SIL）验证接口。
 
 ---
 
@@ -133,6 +133,21 @@ python -m venv .venv
    - `GET /api/catalog`：获取默认配置、5 节点拓扑、已注册算法与预测模式清单
    - `POST /api/simulate`：指定算法、预测模式与微网参数覆写，实时返回单次闭环结果
    - `POST /api/compare`：一次性对比多算法与预测消融，返回与 `workbench_bundle.json` 完全一致的数据结构
+   - `GET /api/corridor`、`POST /api/corridor/simulate`：走廊里程、充电桩规模、联络线参数与跨站能量流仿真
+   - `POST /api/sil/start`、`GET /api/sil/status`、`POST /api/sil/mode`：控制器在环会话管理与外部控制器接管
+
+3. **三个可直接操作的网页工作台**：另开一个终端，在仓库根目录运行：
+   ```powershell
+   python -m http.server 8088 --bind 127.0.0.1
+   ```
+   然后访问：
+   - `http://127.0.0.1:8088/web/workbench.html`：六类算法横向对比与预测消融
+   - `http://127.0.0.1:8088/web/corridor.html`：充电桩距离、源荷储位置与走廊空间能量流
+   - `http://127.0.0.1:8088/web/sil.html`：Modbus TCP 控制器在环实时闭环
+
+   外部控制器示例：先启动 SIL 会话，再运行 `python scripts/sil_demo_controller.py --port 15020`。
+
+系统集成图位于 [`docs/figures/fig11_system_integration.png`](docs/figures/fig11_system_integration.png)，同时提供可编辑 SVG 版本。
 
 ---
 
@@ -157,8 +172,10 @@ python -m venv .venv
 │   ├── models/                     # 预训练 LightGBM 1h 模型与 Scaler（跨版本异常时自动同参复训缓存）
 │   └── load_real/                  # 真实公开充电交易数据（Service District C）标定测试预测表
 ├── vendor/power_plant_dispatching/ # 上游调度仓最小必要只读源码快照（详见内附 UPSTREAM.md）
-├── sim/                            # 仿真核心包（plant / forecast_adapter / controllers / runner / metrics / exporter / api）
-├── scripts/                        # CLI 对比脚本、API 启动入口与跨平台一键脚本
+├── sim/                            # 仿真核心包（plant / forecast_adapter / controllers / runner / corridor / sil / api）
+├── scripts/                        # CLI 对比、API 启动、外部 SIL 控制器与跨平台一键脚本
+├── web/                            # 单站算法对比、走廊空间模型与 SIL 三个网页工作台
+├── docs/figures/                   # 系统集成图 PNG / SVG
 ├── tests/                          # Pytest 自动化单元测试套件
 └── examples/sample_outputs/        # 预生成的对比结果与示例图表（前端联调与文档预览用）
 ```

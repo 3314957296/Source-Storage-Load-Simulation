@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>控制器在环（SIL）· 源网荷储协同调度验证</title>
+<style>
+  :root{
+    --navy:#1F3B5C; --blue:#3C8DAD; --steel:#7FA8C9; --sand:#D9A55C;
+    --red:#B4593F; --gray:#9AA5B1; --lgray:#D8DEE4; --grid:#E8ECEF;
+    --ink:#22303C; --muted:#6B7785; --bg:#F5F7F9;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Microsoft YaHei","Segoe UI",sans-serif;background:var(--bg);color:var(--ink);font-size:13px}
+  header{background:linear-gradient(90deg,#1F3B5C,#3C8DAD);color:#fff;padding:14px 28px}
+  header h1{margin:0;font-size:18px;letter-spacing:.5px}
+  header .sub{font-size:12px;opacity:.9;margin-top:3px}
+  header a{color:#fff;text-decoration:underline}
+  .wrap{max-width:1380px;margin:0 auto;padding:16px 22px 40px}
+  .sec{background:#fff;border:1px solid var(--grid);border-radius:9px;padding:14px 16px;margin-bottom:14px}
+  .sec h3{margin:0 0 10px;font-size:14px;color:var(--navy)}
+  .muted{color:var(--muted);font-size:11px}
+  .bar{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+  .bar .f{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted);font-weight:600}
+  select,input[type=number]{padding:6px 8px;border:1px solid var(--lgray);border-radius:5px;font-size:12px;font-family:inherit;background:#fff}
+  input[type=number]{width:100px}
+  button{font-family:inherit;cursor:pointer;border-radius:6px;border:0;font-size:13px;font-weight:600;padding:8px 16px}
+  button.primary{background:var(--navy);color:#fff}
+  button.primary:hover{background:#2a4f78}
+  button.danger{background:#fff;color:var(--red);border:1px solid #E3C4BA}
+  button.ghost{background:#fff;color:var(--navy);border:1px solid var(--lgray)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .chip{display:inline-block;padding:3px 10px;border-radius:11px;font-size:11px;font-weight:600;background:var(--lgray);color:var(--muted)}
+  .chip.live{background:#E4F2EC;color:#2F7D62}
+  .chip.done{background:#EEF3F7;color:var(--navy)}
+  .chip.err{background:#F7E7E2;color:var(--red)}
+  .kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:14px}
+  .kpi{background:#fff;border:1px solid var(--grid);border-radius:9px;padding:11px 13px}
+  .kpi .k{font-size:11px;color:var(--muted)}
+  .kpi .v{font-size:19px;font-weight:700;color:var(--navy);margin-top:3px;white-space:nowrap}
+  .kpi .s{font-size:10.5px;color:var(--muted);margin-top:2px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  canvas{width:100%;height:210px;display:block}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{padding:6px 8px;text-align:center;border-bottom:1px solid var(--grid);white-space:nowrap}
+  th{background:var(--navy);color:#fff;font-weight:600}
+  tr:nth-child(even) td{background:#F7F9FB}
+  td.l{text-align:left}
+  code{background:#EEF3F7;padding:1px 5px;border-radius:4px;font-size:11px;color:var(--navy)}
+  .note{font-size:11px;color:var(--muted);line-height:1.8;margin-top:8px}
+  .cmdbox{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+  .err{color:var(--red);font-weight:600}
+  .ok{color:#2F7D62;font-weight:600}
+</style>
+</head>
+<body>
+<header>
+  <h1>控制器在环（SIL）· 源网荷储协同调度验证</h1>
+  <div class="sub">外部控制器经 Modbus TCP 接入 1 源 1 储 3 负载微网　|　<a href="workbench.html">单站算法对比</a>　·　<a href="corridor.html">走廊空间模型</a>　|　后端 http://127.0.0.1:8010</div>
+</header>
+
+<div class="wrap">
+  <div class="sec">
+    <div class="bar">
+      <div class="f">内置控制器
+        <select id="ctrl">
+          <option value="rolling_milp">滚动 MILP</option>
+          <option value="economic_mpc">经济最优 MPC</option>
+          <option value="robust_mpc">鲁棒 MPC</option>
+          <option value="scenario_rules">场景规则流水线</option>
+          <option value="simple_balancing">简单供需平衡</option>
+          <option value="no_storage">无储能基线</option>
+        </select>
+      </div>
+      <div class="f">加速比（仿真秒/墙钟秒）
+        <select id="speed">
+          <option value="600">600×（6 s/步）</option>
+          <option value="1800" selected>1800×（2 s/步）</option>
+          <option value="3600">3600×（1 s/步）</option>
+          <option value="7200">7200×（0.5 s/步）</option>
+        </select>
+      </div>
+      <button class="primary" id="start">启动 SIL 会话</button>
+      <button class="danger" id="stop" disabled>停止</button>
+      <span class="chip" id="state">未启动</span>
+      <label class="muted" style="display:flex;gap:6px;align-items:center;margin-left:6px">
+        <input type="checkbox" id="external" disabled> 外部控制器接管（Modbus）
+      </label>
+    </div>
+    <div class="note">
+      外部控制器写入保持寄存器 8（储能功率，×10，有符号）与 9（柔性目标，0xFFFF=不限），并把寄存器 10 置 1 即接管。
+      内置算法在无外部指令或指令超时（&gt;2 个步长）时自动回落，保证仿真不中断。
+    </div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid2">
+    <div class="sec">
+      <h3>源—荷—储功率（滚动最近 72 步）</h3>
+      <canvas id="chartPower"></canvas>
+    </div>
+    <div class="sec">
+      <h3>SOC 与储能功率（滚动最近 72 步）</h3>
+      <canvas id="chartSoc"></canvas>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h3>Modbus TCP 从站</h3>
+    <div class="bar" style="margin-bottom:10px">
+      <div class="f">地址<input type="text" id="mbAddr" value="127.0.0.1:15020" readonly style="width:170px"></div>
+      <div class="f">手动指令：储能功率 kW<input type="number" id="cmdP" value="100" step="10"></div>
+      <button class="ghost" id="sendCmd" disabled>下发指令</button>
+      <span class="muted" id="cmdMsg"></span>
+    </div>
+    <table>
+      <thead><tr><th>寄存器</th><th>含义</th><th>读写</th><th>缩放</th></tr></thead>
+      <tbody>
+        <tr><td>0–7</td><td class="l">步号 / 小时 / SOC / 绿电 / 三类负荷 / 储能实际功率</td><td>读</td><td>SOC×1000，功率×10</td></tr>
+        <tr><td>8</td><td class="l">外部指令：储能功率（正放电、负充电）</td><td>写</td><td>×10，int16</td></tr>
+        <tr><td>9</td><td class="l">外部指令：柔性充电目标</td><td>写</td><td>×10，0xFFFF=不限</td></tr>
+        <tr><td>10 / 11</td><td class="l">控制模式（0 内置 / 1 外部） / 运行标志</td><td>写</td><td>0/1</td></tr>
+        <tr><td>12–19</td><td class="l">预测值 / 最低电压 / 最大电流 / 累计未满足 / 弃电 / 加速比 / 心跳</td><td>读</td><td>×10 或 ×1000</td></tr>
+      </tbody>
+    </table>
+    <div class="note">
+      外部控制器示例：<code>python scripts\sil_demo_controller.py --port 15020</code>。
+      该脚本读取寄存器 0–7，按净功率与 SOC 生成充放电指令并写入寄存器 8。
+    </div>
+  </div>
+
+  <div class="sec">
+    <h3>最近步序</h3>
+    <div id="history"><div class="muted">启动后显示。</div></div>
+  </div>
+</div>
+
+<script>
+const API = "http://127.0.0.1:8010";
+let S = {active: false};
+let lastChartKey = "";
+const $ = id => document.getElementById(id);
+const fmt = (x, n=1) => Number(x).toLocaleString("zh-CN", {minimumFractionDigits:n, maximumFractionDigits:n});
+
+async function api(path, body){
+  const opt = body === undefined ? {} : {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify(body)
+  };
+  const res = await fetch(API + path, opt);
+  if(!res.ok) throw new Error((await res.text()).slice(0, 200));
+  return await res.json();
+}
+
+async function poll(){
+  try{
+    S = await api("/api/sil/status");
+    render();
+    $("state").className = "chip " + (!S.active ? "" : (S.running ? "live" : "done"));
+    $("state").textContent = !S.active ? "未启动" : (S.running ? "运行中" : "已结束");
+    $("start").disabled = S.active && S.running;
+    $("stop").disabled = !S.active;
+    $("external").disabled = !S.active;
+    $("sendCmd").disabled = !S.active;
+    if(S.active){
+      $("external").checked = !!S.external;
+      $("mbAddr").value = "127.0.0.1:" + S.modbus_port + (S.modbus_error ? "（端口异常）" : "");
+    }
+  }catch(e){
+    $("state").className = "chip err";
+    $("state").textContent = "后端未连接";
+  }
+}
+
+function render(){
+  if(!S.active){
+    $("kpis").innerHTML = ["步号 / 时刻","SOC","绿电出力","总负荷","储能功率","累计未满足"]
+      .map(k=>`<div class="kpi"><div class="k">${k}</div><div class="v">—</div><div class="s">启动后更新</div></div>`).join("");
+    drawPower([]); drawSoc([]);
+    $("history").innerHTML = '<div class="muted">启动后显示。</div>';
+    return;
+  }
+  const L = S.last || {};
+  const cards = [
+    ["步号 / 时刻", `${S.step}/${S.total_steps}`, `${String(L.hour||0).padStart(2,"0")}:00 · ${L.action_source||"—"}`],
+    ["SOC", `${fmt((L.soc||0)*100,1)}%`, L.external_stale ? "外部指令超时，已回落" : (S.external ? "外部控制器接管" : "内置算法")],
+    ["绿电出力", `${fmt(L.source_kw||0,1)} kW`, `最低电压 ${fmt(L.voltage_pu||0,4)} p.u.`],
+    ["总负荷", `${fmt(L.load_kw||0,1)} kW`, `未满足 ${fmt(L.unmet_kwh||0,2)} kWh/步`],
+    ["储能功率", `${(L.p_bess_kw||0)>=0?'+':''}${fmt(L.p_bess_kw||0,1)} kW`, (L.p_bess_kw||0)>=0 ? "放电" : "充电"],
+    ["累计未满足", `${fmt(S.totals.unmet_kwh||0,2)} kWh`, `弃电 ${fmt(S.totals.curtailed_kwh||0,2)} kWh`]
+  ];
+  $("kpis").innerHTML = cards.map(c=>`
+    <div class="kpi"><div class="k">${c[0]}</div><div class="v">${c[1]}</div><div class="s">${c[2]}</div></div>`).join("");
+
+  drawPower(S.history || []);
+  drawSoc(S.history || []);
+
+  const rows = (S.history || []).slice(-10).reverse();
+  $("history").innerHTML = `<table><thead><tr>
+    <th>步</th><th>时刻</th><th>绿电 kW</th><th>负荷 kW</th><th>储能 kW</th><th>SOC</th><th>未满足 kWh</th><th>控制来源</th>
+  </tr></thead><tbody>` + rows.map(r=>`<tr>
+    <td>${r.step}</td><td>${String(r.hour).padStart(2,"0")}:00</td>
+    <td>${fmt(r.source_kw)}</td><td>${fmt(r.load_kw)}</td>
+    <td>${r.p_bess_kw>=0?'+':''}${fmt(r.p_bess_kw)}</td><td>${fmt(r.soc*100,1)}%</td>
+    <td>${fmt(r.unmet_kwh,2)}</td><td class="l">${r.action_source}</td>
+  </tr>`).join("") + "</tbody></table>";
+}
+
+function prep(canvas){
+  const c = $(canvas), dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth || 500, h = c.clientHeight || 210;
+  if(c.width !== Math.round(w*dpr) || c.height !== Math.round(h*dpr)){
+    c.width = Math.round(w*dpr); c.height = Math.round(h*dpr);
+  }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  return {ctx, w, h};
+}
+
+function drawPower(hist){
+  const {ctx,w,h} = prep("chartPower");
+  const ml=44, mr=12, mt=14, mb=22;
+  if(!hist.length){
+    ctx.fillStyle="#9AA5B1"; ctx.font="12px Microsoft YaHei";
+    ctx.fillText("等待数据…", w/2-32, h/2); return;
+  }
+  const n = hist.length;
+  const maxV = Math.max(100, ...hist.map(r=>Math.max(r.source_kw, r.load_kw))) * 1.15;
+  const px = i => ml + (n<=1?0:i/(n-1))*(w-ml-mr);
+  const py = v => h-mb - v/maxV*(h-mt-mb);
+  ctx.strokeStyle="#E8ECEF"; ctx.fillStyle="#6B7785"; ctx.font="10px Microsoft YaHei";
+  for(let k=0;k<=4;k++){
+    const v=maxV*k/4, y=py(v);
+    ctx.beginPath(); ctx.moveTo(ml,y); ctx.lineTo(w-mr,y); ctx.stroke();
+    ctx.fillText(Math.round(v), 8, y+3);
+  }
+  const line=(key,color)=>{
+    ctx.beginPath(); ctx.strokeStyle=color; ctx.lineWidth=2;
+    hist.forEach((r,i)=>{ const x=px(i), y=py(r[key]); i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+    ctx.stroke();
+  };
+  line("source_kw","#3C8DAD"); line("load_kw","#B4593F");
+  ctx.font="11px Microsoft YaHei";
+  ctx.fillStyle="#3C8DAD"; ctx.fillText("■ 绿电", w-118, 14);
+  ctx.fillStyle="#B4593F"; ctx.fillText("■ 负荷", w-58, 14);
+  ctx.fillStyle="#6B7785"; ctx.fillText("步 " + hist[0].step + "→" + hist[n-1].step, ml, h-6);
+}
+
+function drawSoc(hist){
+  const {ctx,w,h} = prep("chartSoc");
+  const ml=44, mr=12, mt=14, mb=22;
+  if(!hist.length){
+    ctx.fillStyle="#9AA5B1"; ctx.font="12px Microsoft YaHei";
+    ctx.fillText("等待数据…", w/2-32, h/2); return;
+  }
+  const n=hist.length;
+  const px = i => ml + (n<=1?0:i/(n-1))*(w-ml-mr);
+  const py = v => h-mb - v*(h-mt-mb);
+  ctx.strokeStyle="#E8ECEF"; ctx.fillStyle="#6B7785"; ctx.font="10px Microsoft YaHei";
+  [0,0.25,0.5,0.75,1].forEach(v=>{
+    const y=py(v);
+    ctx.beginPath(); ctx.moveTo(ml,y); ctx.lineTo(w-mr,y); ctx.stroke();
+    ctx.fillText(Math.round(v*100)+"%", 8, y+3);
+  });
+  [0.2,0.9].forEach(v=>{
+    const y=py(v); ctx.save(); ctx.setLineDash([4,4]); ctx.strokeStyle="#B4593F";
+    ctx.beginPath(); ctx.moveTo(ml,y); ctx.lineTo(w-mr,y); ctx.stroke(); ctx.restore();
+  });
+  ctx.beginPath(); ctx.strokeStyle="#1F3B5C"; ctx.lineWidth=2.2;
+  hist.forEach((r,i)=>{ const x=px(i), y=py(r.soc); i?ctx.lineTo(x,y):ctx.moveTo(x,y); });
+  ctx.stroke();
+  ctx.fillStyle="#6B7785"; ctx.font="11px Microsoft YaHei";
+  ctx.fillText("SOC（虚线：20% 备用 / 90% 上限）", ml, 13);
+}
+
+$("start").addEventListener("click", async () => {
+  try{
+    $("start").disabled = true;
+    await api("/api/sil/start", {
+      controller_name: $("ctrl").value,
+      forecast_mode: "project",
+      load_source: "lgbm_synthetic",
+      days: 1,
+      speed: parseFloat($("speed").value),
+      modbus_port: 15020
+    });
+    await poll();
+  }catch(e){
+    $("state").className = "chip err";
+    $("state").textContent = "启动失败";
+    $("start").disabled = false;
+    alert("启动失败：" + e.message);
+  }
+});
+
+$("stop").addEventListener("click", async () => {
+  try{ await api("/api/sil/stop", {}); }catch(e){}
+  await poll();
+});
+
+$("external").addEventListener("change", async e => {
+  try{ await api("/api/sil/mode", {external: e.target.checked}); await poll(); }
+  catch(err){ alert("切换失败：" + err.message); }
+});
+
+$("sendCmd").addEventListener("click", async () => {
+  try{
+    await api("/api/sil/command", {p_bess_kw: parseFloat($("cmdP").value), flex_target_kw: null});
+    $("cmdMsg").textContent = "已下发，外部模式需勾选";
+    $("cmdMsg").className = "ok";
+  }catch(err){
+    $("cmdMsg").textContent = "下发失败：" + err.message;
+    $("cmdMsg").className = "err";
+  }
+});
+
+poll();
+setInterval(poll, 800);
+</script>
+</body>
+</html>
